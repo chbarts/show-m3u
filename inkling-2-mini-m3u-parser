@@ -1,0 +1,102 @@
+import re
+from pathlib import Path
+from typing import List, Dict, Any
+
+def parse_m3u(path: str) -> List[Dict[str, Any]]:
+    """
+    Parse an M3U playlist into a list of dicts:
+      {
+        "extinf": str | None,   # raw #EXTINF line info/duration/title?
+        "duration": float | None,
+        "title": str | None,
+        "url": str,
+        "metadata": dict,      # parsed attributes from #EXTINF or #EXTGRP etc.
+        "line_number": int,
+        "raw": str
+      }
+    """
+    text = Path(path).read_text(encoding="utf-8-sig", errors="replace")
+    lines = text.splitlines()
+
+    entries = []
+    pending = {"duration": None, "title": None, "metadata": {}, "line_number": None}
+    last_consumed_line = None
+
+    def split_metadata(line: str):
+        """Parse name="value" attributes from a line."""
+        meta = {}
+        for m in re.finditer(r'([A-Za-z0-9_-]+)=(?:"([^"]*)"|([^,#]+))', line):
+            key = m.group(1)
+            value = m.group(2) if m.group(2) is not None else m.group(3).strip()
+            meta[key] = value
+        return meta
+
+    i = 0
+    while i < len(lines):
+        raw = lines[i].rstrip("\n")
+        line_no = i + 1
+        stripped = raw.strip()
+        i += 1
+
+        if not stripped or stripped.startswith("#EXTM3U"):
+            continue
+
+        if stripped.startswith("#EXTINF:"):
+            # Format: #EXTINF:-1,Title, attrs="value"
+            rest = stripped[len("#EXTINF:"):]
+            # split duration from title+attributes (first comma)
+            if "," in rest:
+                head, tail = rest.split(",", 1)
+                try:
+                    pending["duration"] = float(head.strip())
+                except ValueError:
+                    pending["duration"] = None
+                # title is comma-followed then may contain attributes
+                # Need to separate the human title from attributes.
+                # Usually: "-1,Title" or "-1,Title, group-title=..."
+                pending["title"] = tail.strip()
+                pending["metadata"].update(split_metadata(tail))
+                # clean title: remove attribute part if it contained them
+                # Many M3U files encode title, then attrs. Keep both.
+                title_match = re.match(r'^([^,\s]+(?:\s[^,\s]+)*?)(?:,|$)', tail.strip())
+                if title_match:
+                    pending["title"] = title_match.group(1)
+            else:
+                try:
+                    pending["duration"] = float(rest.strip())
+                except ValueError:
+                    pending["duration"] = None
+                pending["title"] = None
+            pending["line_number"] = line_no
+            continue
+
+        if stripped.startswith("#"):
+            # Other tags: keep as metadata-like line, but do not consume a URL
+            pending["metadata"][stripped.split(":", 1)[0]] = stripped[1:]
+            continue
+
+        # Non-comment line = URL
+        url = stripped
+        if url:
+            entries.append({
+                "extinf": pending["title"],
+                "duration": pending["duration"],
+                "title": pending["title"],
+                "url": url,
+                "metadata": pending["metadata"],
+                "line_number": pending["line_number"],
+                "raw": raw,
+            })
+            pending = {"duration": None, "title": None, "metadata": {}, "line_number": None}
+
+    return entries
+
+for item in parse_m3u("playlist.m3u"):
+    print(item["title"], item["duration"], item["url"])
+
+
+# Caveats:
+
+#    This parses common M3U/M3U8 channel playlists, not every advanced HLS .m3u8 directive.
+#    If your files use exotic #EXTINF attribute syntax, the metadata dict helps, but the title can be approximate.
+#    If you need stricter parsing, you can use the mutagen/m3u8 ecosystem for HLS, depending on whether the file is truly M3U or HLS.
