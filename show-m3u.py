@@ -33,7 +33,9 @@ def parse_m3u(path: str) -> Dict[str, Any]:
     text = Path(path).read_text(encoding="utf-8-sig", errors="replace")
     lines = text.splitlines()
 
+    ftype = "single"
     entries = []
+    multentries = {}
     pltitle = None
     pending = {"duration": None, "title": None, "metadata": {}, "line_number": None}
 
@@ -72,9 +74,18 @@ def parse_m3u(path: str) -> Dict[str, Any]:
             continue
 
         if stripped.startswith("#PLAYLIST:"):
-            # Playlist title, perhaps
-            if not pltitle: # Use the first one we see
+            # Could mean file is metaplaylist
+            if (not pltitle) and (ftype == "single"):
                 pltitle = stripped.split(":", 1)[1]
+            elif ftype == "single":
+                ftype = "multiple"
+                multentries[pltitle] = entries
+                pltitle = stripped.split(":", 1)[1]
+                entries = []
+            else:
+                multentries[pltitle] = entries
+                pltitle = stripped.split(":", 1)[1]
+                entries = []
 
 
         if stripped.startswith("#EXT"):
@@ -100,17 +111,21 @@ def parse_m3u(path: str) -> Dict[str, Any]:
             })
             pending = {"duration": None, "title": None, "metadata": {}, "line_number": None}
 
-    if not pltitle:
+    if ftype == "multiple":
+        multentries[pltitle] = entries
+        entries = multentries
         pltitle = path
-    return {"title": pltitle, "entries": entries}
+    elif not pltitle:
+        pltitle = path
+    return {"type": ftype, "title": pltitle, "entries": entries}
 
 
 def wrapped_m3u(path):
     if Path(path).is_file():
         res = parse_m3u(path)
-        return {"file": {"filename": path, "title": res["title"], "contents": res["entries"]}}
+        return {"file": {"type": res["type"], "filename": path, "title": res["title"], "contents": res["entries"]}}
     else:
-        return {"file": {"filename": path, "title": path, "contents": []}}
+        return {"file": {"type": "single", "filename": path, "title": path, "contents": []}}
 
 
 def m3us_in_dir(dirnam):
@@ -204,16 +219,29 @@ def checker():
 def addPlaylist(root, res):
     for ent in res:
         if "file" in ent:
-            txt = ent["file"]["filename"]
-            if ent["file"]["title"]:
-                txt = ent["file"]["title"]
-            nroot = treeview.insert(root, "end", text=txt, values=[txt, "{}"])
-            for val in ent["file"]["contents"]:
-                txt = val["title"]
-                if not txt:
-                    txt = val["url"]
-                meta = json.dumps({"url": val["url"], "meta": val["metadata"]})
-                treeview.insert(nroot, "end", text=txt, values=[txt, meta])
+            if ent["file"]["type"] == "single":
+                txt = ent["file"]["filename"]
+                if ent["file"]["title"]:
+                    txt = ent["file"]["title"]
+                nroot = treeview.insert(root, "end", text=txt, values=[txt, "{}"])
+                for val in ent["file"]["contents"]:
+                    txt = val["title"]
+                    if not txt:
+                        txt = val["url"]
+                    meta = json.dumps({"url": val["url"], "meta": val["metadata"]})
+                    treeview.insert(nroot, "end", text=txt, values=[txt, meta])
+            else:
+                txt = ent["file"]["filename"]
+                nroot = treeview.insert(root, "end", text=txt, values=[txt, "{}"])
+                for plst in sorted(ent["file"]["contents"].keys()):
+                    txt = plst
+                    nnroot = treeview.insert(nroot, "end", text=txt, values=[txt, "{}"])
+                    for val in ent["file"]["contents"][plst]:
+                        txt = val["title"]
+                        if not txt:
+                            txt = val["url"]
+                        meta = json.dumps({"url": val["url"], "meta": val["metadata"]})
+                        treeview.insert(nnroot, "end", text=txt, values=[txt, meta])
         if "directory" in ent:
             txt = ent["directory"]["dirname"]
             nroot = treeview.insert(root, "end", text=txt, values=[txt, "{}"])
