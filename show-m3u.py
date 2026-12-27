@@ -155,6 +155,8 @@ searchterm = ttk.Entry(searchframe)
 searchterm.grid(column=1, row=0, sticky=E+W)
 searchbutton = ttk.Button(searchframe, text='Search/Reset')
 searchbutton.grid(column=2, row=0, sticky=N+S+E+W)
+undosearchbutton = ttk.Button(searchframe, text='Undo Search')
+undosearchbutton.grid(column=3, row=0, sticky=N+S+E+W)
 
 treeframe = ttk.Frame(pane)
 treeframe.grid(row=1, column=0, sticky=N+S+E+W)
@@ -284,56 +286,7 @@ procs.bind("<Button-1>", procClicked)
 procs.bind("<Key-Return>", procKeypress)
 
 
-def openFile():
-    fnams = filedialog.askopenfilename(multiple=True, filetypes=[("M3U", "*.m3u")])
-    if fnams:
-        for fnam in fnams:
-            addLocation(fnam)
-
-
-def findConfigureFile():
-    path = None
-    if 'APPDATA' in os.environ:
-        path = Path(os.environ['APPDATA'], 'show_m3u.ini')
-    elif 'XDG_CONFIG_HOME' in os.environ:
-        path = Path(os.environ['XDG_CONFIG_HOME'], 'show_m3u.ini')
-    elif 'HOME' in os.environ:
-        path = Path(os.environ['HOME'], '.show_m3urc')
-    else:
-        return None
-    if path.is_file():
-        return path
-    else:
-        return None
-
-
-def useConfigureFile(fname):
-    global COMMAND, REFERRER, ARGS, SOURCE
-    config = ConfigParser(allow_no_value=True,delimiters=('=',))
-    config.optionxform = str # Preserve case in filenames
-    config.read_file(open(fname))
-    if 'vars' in config.sections():
-        if 'command' in list(config['vars']):
-            COMMAND = config['vars']['command']
-        if 'referrer' in list(config['vars']):
-            REFERRER = config['vars']['referrer']
-        if 'args' in list(config['vars']):
-            ARGS = config['vars']['args']
-        if 'source' in list(config['vars']):
-            SOURCE = config['vars']['source']
-    if 'files' in config.sections():
-        for fn in list(config['files']):
-            addLocation(fn)
-
-
-def reloadConfigure():
-    for item in treeview.get_children():
-        treeview.delete(item)
-    path = findConfigureFile()
-    if path:
-        useConfigureFile(path)
-
-
+orig = []
 curr = []
 
 
@@ -360,6 +313,57 @@ def loadTreeview(root, vals):
         elif item["contents"]:
             nroot = treeview.insert(root, "end", text=item["text"], values=[item["text"], "{}"])
             loadTreeview(nroot, item["contents"])
+
+
+def openFile():
+    fnams = filedialog.askopenfilename(multiple=True, filetypes=[("M3U", "*.m3u")])
+    if fnams:
+        for fnam in fnams:
+            addLocation(fnam)
+
+
+def findConfigureFile():
+    path = None
+    if 'APPDATA' in os.environ:
+        path = Path(os.environ['APPDATA'], 'show_m3u.ini')
+    elif 'XDG_CONFIG_HOME' in os.environ:
+        path = Path(os.environ['XDG_CONFIG_HOME'], 'show_m3u.ini')
+    elif 'HOME' in os.environ:
+        path = Path(os.environ['HOME'], '.show_m3urc')
+    else:
+        return None
+    if path.is_file():
+        return path
+    else:
+        return None
+
+
+def useConfigureFile(fname):
+    global COMMAND, REFERRER, ARGS, SOURCE, orig
+    config = ConfigParser(allow_no_value=True,delimiters=('=',))
+    config.optionxform = str # Preserve case in filenames
+    config.read_file(open(fname))
+    if 'vars' in config.sections():
+        if 'command' in list(config['vars']):
+            COMMAND = config['vars']['command']
+        if 'referrer' in list(config['vars']):
+            REFERRER = config['vars']['referrer']
+        if 'args' in list(config['vars']):
+            ARGS = config['vars']['args']
+        if 'source' in list(config['vars']):
+            SOURCE = config['vars']['source']
+    if 'files' in config.sections():
+        for fn in list(config['files']):
+            addLocation(fn)
+        orig = dumpTreeview("")
+
+
+def reloadConfigure():
+    for item in treeview.get_children():
+        treeview.delete(item)
+    path = findConfigureFile()
+    if path:
+        useConfigureFile(path)
 
 
 def recSearch(term, cont):
@@ -401,6 +405,15 @@ def doSearch(event):
         search(term)
 
 
+def undoSearch(event):
+    global orig
+    if orig:
+        for item in treeview.get_children():
+            treeview.delete(item)
+        loadTreeview("", orig)
+
+
+undosearchbutton.bind("<Button-1>", undoSearch)
 searchbutton.bind("<Button-1>", doSearch)
 searchterm.bind("<Key-Return>", doSearch)
 
