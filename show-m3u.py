@@ -35,7 +35,7 @@ def parse_m3u(path: str) -> Dict[str, Any]:
 
     ftype = "single"
     entries = []
-    multentries = {}
+    multentries = []
     pltitle = None
     pending = {"duration": None, "title": None, "metadata": {}, "line_number": None}
 
@@ -79,11 +79,11 @@ def parse_m3u(path: str) -> Dict[str, Any]:
                 pltitle = stripped.split(":", 1)[1]
             elif ftype == "single":
                 ftype = "multiple"
-                multentries[pltitle] = entries
+                multentries.append({"title": pltitle, "entries": entries})
                 pltitle = stripped.split(":", 1)[1]
                 entries = []
             else:
-                multentries[pltitle] = entries
+                multentries.append({"title": pltitle, "entries": entries})
                 pltitle = stripped.split(":", 1)[1]
                 entries = []
 
@@ -112,7 +112,7 @@ def parse_m3u(path: str) -> Dict[str, Any]:
             pending = {"duration": None, "title": None, "metadata": {}, "line_number": None}
 
     if ftype == "multiple":
-        multentries[pltitle] = entries
+        multentries.append({"title": pltitle, "entries": entries})
         entries = multentries
         pltitle = path
     elif not pltitle:
@@ -233,10 +233,10 @@ def addPlaylist(root, res):
             else:
                 txt = ent["file"]["filename"]
                 nroot = treeview.insert(root, "end", text=txt, values=[txt, "{}"])
-                for plst in sorted(ent["file"]["contents"].keys()):
-                    txt = plst
+                for plst in ent["file"]["contents"]:
+                    txt = plst["title"]
                     nnroot = treeview.insert(nroot, "end", text=txt, values=[txt, "{}"])
-                    for val in ent["file"]["contents"][plst]:
+                    for val in plst["entries"]:
                         txt = val["title"]
                         if not txt:
                             txt = val["url"]
